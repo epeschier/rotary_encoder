@@ -5,7 +5,7 @@
 
 class RotaryEncoder {
 public:
-    RotaryEncoder(uint8_t clk, uint8_t dt, uint8_t pinButton);
+    RotaryEncoder(uint8_t clk, uint8_t dt, uint8_t pinButton, uint16_t debounceMs);
 
     void begin();             // set up pins + interrupts
 
@@ -21,6 +21,7 @@ public:
 
 private:
     uint8_t clk, dt, pinButton;
+    uint16_t debounceMs;
     volatile int position;
     volatile uint8_t oldState;
 
@@ -31,6 +32,9 @@ private:
     bool buttonWasPressed = false;
     unsigned int lastButtonDebounceTime = 0;
     bool lastButtonReading = HIGH;
+
+    unsigned long lastTurnTime = 0;
+    int8_t lastTurnDelta = 0;
 
     static RotaryEncoder* instance;   // static pointer for ISRs
 

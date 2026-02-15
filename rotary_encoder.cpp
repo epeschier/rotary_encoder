@@ -1,7 +1,6 @@
 #include "rotary_encoder.h"
 
-// Debounce interval in ms
-#define BUTTON_DEBOUNCE_MS 20
+// Debounce interval in ms is now a constructor parameter
 
 // Static instance pointer (required for static ISR)
 RotaryEncoder* RotaryEncoder::instance = nullptr;
@@ -15,8 +14,8 @@ const int8_t RotaryEncoder::enc_states[16] = {
     0, 1,-1,0
 };
 
-RotaryEncoder::RotaryEncoder(uint8_t clk, uint8_t dt, uint8_t pinButton)
-    : clk(clk), dt(dt), pinButton(pinButton), position(0), oldState(0) {}
+RotaryEncoder::RotaryEncoder(uint8_t clk, uint8_t dt, uint8_t pinButton, uint16_t debounceMs)
+    : clk(clk), dt(dt), pinButton(pinButton), debounceMs(debounceMs), position(0), oldState(0) {}
 
 void RotaryEncoder::begin() {
     instance = this;
@@ -47,7 +46,14 @@ void RotaryEncoder::isrB() {
 void RotaryEncoder::update() {
     uint8_t state = (digitalRead(clk) << 1) | digitalRead(dt);
     uint8_t index = (oldState << 2) | state;
-    position += enc_states[index & 0x0F];
+    int8_t delta = enc_states[index & 0x0F];
+    position += delta;
+
+    // Record last movement time and delta
+    if (delta != 0) {
+        lastTurnTime = millis();
+        lastTurnDelta = delta;
+    }
 
     // Clamp position to min/max
     if (position < minPosition) position = minPosition;
@@ -68,25 +74,32 @@ void RotaryEncoder::setPosition(int p) {
 
 bool RotaryEncoder::buttonPressed() {
     bool reading = digitalRead(pinButton);
-
     unsigned long now = millis();
     bool pressed = false;
 
+    // Debounce: only update state if stable for debounceMs
     if (reading != lastButtonReading) {
         lastButtonDebounceTime = now;
     }
-    lastButtonReading = reading;
 
-    if ((now - lastButtonDebounceTime) > BUTTON_DEBOUNCE_MS) {
-        // Button is active low
-        if (reading == LOW && !buttonWasPressed) {
-            buttonWasPressed = true;
-            pressed = true;
-        }
-        if (reading == HIGH) {
-            buttonWasPressed = false;
+    if ((now - lastButtonDebounceTime) > debounceMs) {
+        // Only act if the reading has been stable
+        if (reading != buttonWasPressed) {
+            buttonWasPressed = reading;
+            if (buttonWasPressed == LOW) {
+                // Button was just pressed (active low)
+                pressed = true;
+                // If a turn occurred within the last debounceMs, revert it
+                if ((now - lastTurnTime) < debounceMs && lastTurnDelta != 0) {
+                    position -= lastTurnDelta;
+                    // Clamp position to min/max
+                    if (position < minPosition) position = minPosition;
+                    if (position > maxPosition) position = maxPosition;
+                }
+            }
         }
     }
+    lastButtonReading = reading;
     return pressed;
 }
 
